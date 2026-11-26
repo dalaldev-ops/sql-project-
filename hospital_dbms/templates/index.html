@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>MediCore Multi-Hospital DBMS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800">
+  <nav class="bg-blue-700 text-white px-6 py-4 shadow flex justify-between items-center">
+    <h1 class="text-xl font-bold">MediCore Multi-Hospital DBMS Dashboard</h1>
+    <span class="text-xs bg-blue-900 px-3 py-1 rounded">SQLite • Triggers • Transactions</span>
+  </nav>
+
+  <main class="max-w-7xl mx-auto p-6 space-y-6">
+    <div id="alert" class="hidden p-4 rounded-lg text-sm font-medium"></div>
+
+    <section id="statsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></section>
+
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div class="bg-white p-5 rounded-xl shadow">
+        <h2 class="font-bold text-base mb-3 text-blue-700">1. Register Patient</h2>
+        <form id="patientForm" class="space-y-3">
+          <input id="pName" type="text" placeholder="Patient Name" required class="w-full border p-2 rounded" />
+          <div class="flex gap-2">
+            <input id="pAge" type="number" min="1" max="120" placeholder="Age" required class="w-1/2 border p-2 rounded" />
+            <select id="pGender" class="w-1/2 border p-2 rounded">
+              <option>Male</option><option>Female</option><option>Other</option>
+            </select>
+          </div>
+          <input id="pPhone" type="text" placeholder="Phone (Unique)" required class="w-full border p-2 rounded" />
+          <button class="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700">Register</button>
+        </form>
+      </div>
+
+      <div class="bg-white p-5 rounded-xl shadow">
+        <h2 class="font-bold text-base mb-3 text-emerald-700">2. Book Appointment</h2>
+        <form id="bookForm" class="space-y-3">
+          <select id="bPatient" class="w-full border p-2 rounded"></select>
+          <select id="bDoctor" class="w-full border p-2 rounded"></select>
+          <input id="bDate" type="date" required class="w-full border p-2 rounded" />
+          <select id="bSlot" class="w-full border p-2 rounded">
+            <option>10:00 AM</option><option>11:30 AM</option><option>04:00 PM</option>
+          </select>
+          <button class="w-full bg-emerald-600 text-white py-2 rounded hover:bg-emerald-700">Book Slot</button>
+        </form>
+      </div>
+
+      <div class="bg-white p-5 rounded-xl shadow">
+        <h2 class="font-bold text-base mb-3 text-purple-700">3. Prescribe Medicine</h2>
+        <form id="prescForm" class="space-y-3">
+          <select id="prApp" class="w-full border p-2 rounded"></select>
+          <select id="prMed" class="w-full border p-2 rounded"></select>
+          <input id="prQty" type="number" min="1" value="1" required class="w-full border p-2 rounded" />
+          <button class="w-full bg-purple-600 text-white py-2 rounded hover:bg-purple-700">Issue Medicine</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="lg:col-span-2 bg-white p-5 rounded-xl shadow overflow-x-auto">
+        <h2 class="font-bold text-base mb-3">Appointments & Live Bills</h2>
+        <table class="w-full text-sm text-left">
+          <thead>
+            <tr class="border-b bg-slate-50">
+              <th class="p-2">ID</th><th class="p-2">Patient</th><th class="p-2">Doctor</th>
+              <th class="p-2">Date & Slot</th><th class="p-2">Bill</th>
+            </tr>
+          </thead>
+          <tbody id="appRows"></tbody>
+        </table>
+      </div>
+
+      <div class="bg-white p-5 rounded-xl shadow">
+        <h2 class="font-bold text-base mb-3">Pharmacy Stock</h2>
+        <table class="w-full text-sm text-left">
+          <thead>
+            <tr class="border-b bg-slate-50">
+              <th class="p-2">Medicine</th><th class="p-2">Stock</th><th class="p-2">Price</th>
+            </tr>
+          </thead>
+          <tbody id="medRows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    document.getElementById("bDate").valueAsDate = new Date();
+
+    function notify(msg, ok) {
+      const el = document.getElementById("alert");
+      el.textContent = msg;
+      el.className = `p-4 rounded-lg text-sm font-medium ${ok ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 4000);
+    }
+
+    async function refresh() {
+      const res = await fetch("/api/dashboard");
+      const data = await res.json();
+
+      document.getElementById("statsGrid").innerHTML = data.stats.map(s => `
+        <div class="bg-white p-4 rounded-xl shadow border-l-4 border-blue-600">
+          <div class="text-xs text-slate-500">${s.hospital_name}</div>
+          <div class="font-bold text-base">${s.dept_name}</div>
+          <div class="mt-2 flex justify-between text-sm">
+            <span>Bookings: <b>${s.total_appointments}</b></span>
+            <span>Revenue: <b>Rs.${s.total_revenue}</b></span>
+          </div>
+        </div>
+      `).join("");
+
+      document.getElementById("bPatient").innerHTML = data.patients.map(p =>
+        `<option value="${p.patient_id}">${p.name} (${p.phone})</option>`
+      ).join("");
+
+      document.getElementById("bDoctor").innerHTML = data.doctors.map(d =>
+        `<option value="${d.doctor_id}">${d.name} - ${d.dept_name} (Rs.${d.consultation_fee})</option>`
+      ).join("");
+
+      document.getElementById("prApp").innerHTML = data.appointments.map(a =>
+        `<option value="${a.appointment_id}">#${a.appointment_id} - ${a.patient_name} (${a.doctor_name})</option>`
+      ).join("");
+
+      document.getElementById("prMed").innerHTML = data.medicines.map(m =>
+        `<option value="${m.med_id}">${m.name} (Stock: ${m.stock_qty})</option>`
+      ).join("");
+
+      document.getElementById("appRows").innerHTML = data.appointments.map(a => `
+        <tr class="border-b">
+          <td class="p-2">#${a.appointment_id}</td>
+          <td class="p-2">${a.patient_name}</td>
+          <td class="p-2">${a.doctor_name}</td>
+          <td class="p-2">${a.app_date} | ${a.time_slot}</td>
+          <td class="p-2 font-bold text-emerald-700">Rs.${a.total_amount}</td>
+        </tr>
+      `).join("");
+
+      document.getElementById("medRows").innerHTML = data.medicines.map(m => `
+        <tr class="border-b">
+          <td class="p-2">${m.name}</td>
+          <td class="p-2 font-bold ${m.stock_qty < 20 ? "text-red-600" : ""}">${m.stock_qty}</td>
+          <td class="p-2">Rs.${m.unit_price}</td>
+        </tr>
+      `).join("");
+    }
+
+    document.getElementById("patientForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/register_patient", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: pName.value, age: pAge.value, gender: pGender.value, phone: pPhone.value
+        })
+      });
+      const out = await res.json();
+      notify(out.message, out.success);
+      if (out.success) { e.target.reset(); refresh(); }
+    });
+
+    document.getElementById("bookForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/book", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patient_id: bPatient.value, doctor_id: bDoctor.value, app_date: bDate.value, time_slot: bSlot.value
+        })
+      });
+      const out = await res.json();
+      notify(out.message, out.success);
+      if (out.success) refresh();
+    });
+
+    document.getElementById("prescForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/prescribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          appointment_id: prApp.value, med_id: prMed.value, quantity: prQty.value
+        })
+      });
+      const out = await res.json();
+      notify(out.message, out.success);
+      if (out.success) refresh();
+    });
+
+    refresh();
+  </script>
+</body>
+</html>
